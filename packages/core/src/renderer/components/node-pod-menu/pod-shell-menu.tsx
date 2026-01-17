@@ -13,6 +13,7 @@ import { App } from "../../../extensions/common-api";
 import createTerminalTabInjectable from "../dock/terminal/create-terminal-tab.injectable";
 import sendCommandInjectable, { type SendCommand } from "../dock/terminal/send-command.injectable";
 import hideDetailsInjectable, { type HideDetails } from "../kube-detail-params/hide-details.injectable";
+import hostedClusterInjectable from "../../cluster-frame-context/hosted-cluster.injectable";
 import PodMenuItem from "./pod-menu-item";
 
 import type { Container, EphemeralContainer } from "@freelensapp/kube-object";
@@ -28,10 +29,11 @@ interface Dependencies {
   createTerminalTab: (tabParams: DockTabCreateSpecific) => void;
   sendCommand: SendCommand;
   hideDetails: HideDetails;
+  hostedCluster: ReturnType<typeof hostedClusterInjectable.instantiate>;
 }
 
 const NonInjectablePodShellMenu: React.FC<PodShellMenuProps & Dependencies> = (props) => {
-  const { object, toolbar, createTerminalTab, sendCommand, hideDetails } = props;
+  const { object, toolbar, createTerminalTab, sendCommand, hideDetails, hostedCluster } = props;
 
   if (!object) return null;
   let pod: Pod;
@@ -50,7 +52,25 @@ const NonInjectablePodShellMenu: React.FC<PodShellMenuProps & Dependencies> = (p
   const execShell = async (container: Container | EphemeralContainer) => {
     const containerName = container.name;
     const kubectlPath = App.Preferences.getKubectlPath() || "kubectl";
-    const commandParts = [kubectlPath, "exec", "-i", "-t", "-n", pod.getNs(), pod.getName()];
+    
+    // Build command parts with kubeconfig and context
+    const commandParts = [kubectlPath];
+    
+    // Add kubeconfig and context if cluster is available
+    if (hostedCluster) {
+      const kubeConfigPath = hostedCluster.kubeConfigPath.get();
+      if (kubeConfigPath) {
+        commandParts.push("--kubeconfig", kubeConfigPath);
+      }
+      
+      const contextName = hostedCluster.contextName.get();
+      if (contextName) {
+        commandParts.push("--context", contextName);
+      }
+    }
+    
+    // Add exec command and options
+    commandParts.push("exec", "-i", "-t", "-n", pod.getNs(), pod.getName());
 
     if (os.platform() !== "win32") {
       commandParts.unshift("exec");
@@ -100,5 +120,6 @@ export const PodShellMenu = withInjectables<Dependencies, PodShellMenuProps>(Non
     createTerminalTab: di.inject(createTerminalTabInjectable),
     sendCommand: di.inject(sendCommandInjectable),
     hideDetails: di.inject(hideDetailsInjectable),
+    hostedCluster: di.inject(hostedClusterInjectable),
   }),
 });
